@@ -1,0 +1,141 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: raham-project
+  namespace: argocd
+
+spec:
+  description: Production AppProject for GitOps Deployments
+
+  # Allow Git Repositories
+  sourceRepos:
+    - https://github.com/devopsbyraham/argocd.git
+
+  # Allow Destination Clusters
+  destinations:
+    - namespace: "*"
+      server: https://kubernetes.default.svc
+
+  # Allow Cluster Resources
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+
+  # Allow Namespace Resources
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"
+
+  # Optional Namespace Blacklist
+  namespaceResourceBlacklist: []
+
+  # Optional Cluster Resource Blacklist
+  clusterResourceBlacklist: []
+
+  # Sync Window
+  syncWindows:
+    - kind: deny
+      schedule: "* * * * 5"
+      duration: 24h
+      applications:
+        - "*"
+      manualSync: true
+
+  # Roles
+  roles:
+    - name: developers
+      description: Developer Access
+      policies:
+        - p, proj:raham-project:developers, applications, get, raham-project/*, allow
+        - p, proj:raham-project:developers, applications, sync, raham-project/*, allow
+      groups:
+        - developers
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: raham-argocd-app
+  namespace: argocd
+
+  labels:
+    app: raham-demo
+    environment: production
+    owner: devopsbyraham
+
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+
+spec:
+  # Project
+  project: raham-project
+
+  # Source
+  source:
+    repoURL: https://github.com/devopsbyraham/argocd.git
+    targetRevision: main
+    path: .
+
+  # Destination
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: raham
+
+  # Revision History
+  revisionHistoryLimit: 10
+
+  # Sync Policy
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+    syncOptions:
+      # Automatically create namespace
+      - CreateNamespace=true
+
+      # Better handling for huge CRDs
+      - ServerSideApply=true
+
+      # Respect ignoreDifference rules
+      - RespectIgnoreDifferences=true
+S
+      # Validate manifests
+      - Validate=true
+
+      # Remove resources using propagation
+      - PrunePropagationPolicy=foreground
+
+      # Delete resources last
+      - PruneLast=true
+
+      # Apply only changed resources
+      - ApplyOutOfSyncOnly=true
+
+  # Ignore Differences
+  ignoreDifferences:
+    # Ignore replica changes because HPA manages them
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+
+    # Ignore Secret data generated dynamically
+    - group: ""
+      kind: Secret
+      jsonPointers:
+        - /data
+
+    # Ignore status field
+    - group: "*"
+      kind: "*"
+      jsonPointers:
+        - /status
